@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexity Wayfinder Panel</title>
+<meta name="claude:search" content="An interactive 3D wayfinding kiosk panel for the RMZ Nexity campus in HITEC City, Hyderabad. Visitors pick one of seven gates, two marketplaces or a tower and see an animated walking route on a rotatable 3D campus model with step-by-step directions. Each destination has a printable QR code, and the panel can read a QR from a photo or camera to start or end a route. Similar to a mall directory or campus wayfinding kiosk.">
+<style>
+/* VOICE: calm public-signage kiosk, large targets, glanceable
+   IDEA: an airport/campus wayfinding totem — pick a place, the path lights up
+   PICTURE: the 3D campus model itself, centre stage, route glowing red
+   COLOUR+TYPE: steel panel, black ink, signal red accent; Inter Tight + Inter
+   LAYOUT: destination rail | 3D model | directions + QR; stacks on phones */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#eef1f3,#1f2327);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#4b545c,#9aa4ad);--line:light-dark(#b9c2c9,#30363c);--acc:#e8251a;--mk:#0b7a55}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<style>
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px max(2vw,14px);background:var(--ink);color:var(--bg)}
+.top h1{font-size:clamp(22px,2.6vw,32px)}
+.top .sub{color:color-mix(in srgb,var(--bg) 70%,transparent);font-size:14px}
+.logo{width:40px;height:40px;border-radius:8px;background:var(--acc);display:grid;place-items:center;color:#fff;font:600 20px "Inter Tight"}
+.clock{margin-left:auto;font:600 22px "Inter Tight";font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:300px minmax(0,1fr) 330px;gap:12px;padding:12px max(1vw,10px);height:calc(100vh - 68px);min-height:640px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;overflow:auto}
+.card h2{font-size:17px;margin-bottom:10px}
+.lbl{font-size:13px;color:var(--mute);margin:12px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.d{min-height:54px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;text-align:left;display:flex;gap:9px;align-items:center;font-size:14px;font-weight:500;line-height:1.2}
+.d i{flex:none;width:28px;height:28px;border-radius:7px;display:grid;place-items:center;font:600 13px "Inter Tight";font-style:normal;color:#fff;background:#3b4249}
+.d[data-k=market] i{background:var(--mk)}.d[data-k=tower] i{background:#6b5b95}
+.d.on{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.d.start{border-style:dashed;border-color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:6px}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;font-weight:600;font-size:14px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.search{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+.note{font-size:13px;color:var(--mute);margin-top:12px}
+</style>
+<header class="top">
+  <div class="logo">N</div>
+  <div><h1>Nexity Wayfinder</h1><div class="sub">RMZ Nexity · HITEC City, Hyderabad · Touch a place or scan a QR</div></div>
+  <div class="clock" id="clock">--:--</div>
+</header>
+<main class="app">
+<section class="card" aria-label="Destinations">
+  <div class="seg" role="tablist"><button id="mTo" class="on">Go to</button><button id="mFrom">I'm at</button></div>
+  <input class="search" id="q" type="search" placeholder="Search gates, markets, towers" aria-label="Search places">
+  <div id="list"></div>
+  <p class="note">Campus layout, gate positions and marketplace names are a sample plan — edit the <code>PLACES</code> table in the page to match the site survey.</p>
+</section>
+
+<style>
+.stage{position:relative;padding:0;overflow:hidden;background:radial-gradient(120% 90% at 50% 20%,light-dark(#f4f6f8,#242a30),light-dark(#c9d1d8,#121518))}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#tags{position:absolute;inset:0;pointer-events:none}
+.tag{position:absolute;transform:translate(-50%,-120%);background:var(--ink);color:var(--bg);font:600 12px Inter;padding:3px 7px;border-radius:6px;white-space:nowrap;pointer-events:auto;cursor:pointer}
+.tag.mk{background:var(--mk);color:#fff}.tag.tw{background:#6b5b95;color:#fff}
+.tag.dst{background:var(--acc);color:#fff;font-size:14px;padding:5px 10px}
+.tag.you{background:#fff;color:#000;border:2px solid var(--acc)}
+.hud{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+.hud>*{pointer-events:auto}
+.pill{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;font-weight:500}
+.ctl{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+.ctl button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-size:18px;font-weight:600}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
+</style>
+<section class="card stage" aria-label="3D campus map">
+  <canvas id="c"></canvas>
+  <div id="tags"></div>
+  <div class="load" id="load">Loading 3D campus…</div>
+  <div class="hud"><span class="pill" id="hudFrom">You are here: Central Plaza kiosk</span><span class="pill" id="hudTo" hidden></span></div>
+  <div class="ctl"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="rot" aria-label="Auto rotate" title="Auto rotate">⟳</button><button id="home" aria-label="Reset view" title="Reset view">⌂</button></div>
+</section>
+
+<style>
+.big{font:600 clamp(30px,3vw,40px)/1 "Inter Tight";font-variant-numeric:tabular-nums}
+.stats{display:flex;gap:18px;margin:6px 0 10px}.stats small{display:block;color:var(--mute);font-size:13px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:30px 1fr auto;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+ol.steps li::before{content:counter(s);width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:600 13px Inter}
+ol.steps li span:last-child{color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.empty{color:var(--mute);font-size:15px}
+.qr{display:flex;gap:12px;align-items:center;margin-top:8px}
+.qr #qrbox{flex:none;background:#fff;padding:8px;border-radius:8px;width:136px;height:136px}
+.qr #qrbox img,.qr #qrbox canvas{width:120px!important;height:120px!important}
+.btn{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:8px 12px;font-weight:600;font-size:14px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.msg{font-size:14px;margin-top:8px;min-height:21px}
+video{width:100%;border-radius:10px;margin-top:8px;background:#000}
+.url{width:100%;min-height:40px;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--bg)}
+details{margin-top:12px;font-size:14px}summary{cursor:pointer;font-weight:600;min-height:32px}
+</style>
+<aside class="card" aria-label="Directions and QR">
+  <h2 id="dTitle">Choose a destination</h2>
+  <div class="stats" id="stats" hidden><div><span class="big" id="dist">0</span><small>metres</small></div><div><span class="big" id="mins">0</span><small>min walk</small></div></div>
+  <ol class="steps" id="steps"></ol>
+  <p class="empty" id="empty">Touch a gate, marketplace or tower on the left or on the map. The walking route lights up in red.</p>
+
+  <div class="lbl">QR navigation</div>
+  <div class="qr"><div id="qrbox" aria-label="QR code"></div><div style="font-size:14px"><strong id="qrName">Central Plaza kiosk</strong><div style="color:var(--mute)" id="qrHint">Scan with a phone camera to open this route on your phone.</div></div></div>
+  <div class="row">
+    <label class="btn pri" for="file">Scan QR photo</label>
+    <input id="file" type="file" accept="image/*" capture="environment" hidden>
+    <button class="btn" id="cam">Live camera</button>
+    <button class="btn" id="copy">Copy link</button>
+  </div>
+  <div class="msg" id="msg" role="status"></div>
+  <video id="vid" playsinline muted hidden></video>
+
+  <details><summary>Print QR posters for all gates and markets</summary>
+    <p class="note">Each gate poster sets the visitor's start point; marketplace posters set the destination. The link base below is what the codes open — set it to the panel's public URL.</p>
+    <input class="url" id="base" aria-label="QR link base URL">
+    <div class="row"><button class="btn" id="sheet">Build poster sheet</button></div>
+    <div id="posters" class="grid" style="margin-top:10px"></div>
+  </details>
+</aside>
+</main>
+
+<style>
+@media(max-width:1100px){.app{grid-template-columns:260px minmax(0,1fr);height:auto}.app>aside{grid-column:1/-1}.stage{min-height:560px}}
+@media(max-width:700px){.app{grid-template-columns:1fr}.stage{min-height:420px;order:-1}.clock{display:none}}
+.poster{background:#fff;color:#000;border-radius:8px;padding:8px;text-align:center;font-size:12px;font-weight:600}
+.poster img,.poster canvas{width:100%!important;height:auto!important}
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+{
+/* ---------- campus data (sample plan; units ≈ 2 m) ---------- */
+const M_PER_U=2;
+const PLACES=[
+ {id:'gate-1',k:'gate',n:'Gate 1 · Main Entrance',s:'G1',p:[0,-84],via:'S',note:'Main road · visitor drop-off'},
+ {id:'gate-2',k:'gate',n:'Gate 2 · Tower 10',s:'G2',p:[-34,-84],via:'AB1',note:'Pedestrian entry'},
+ {id:'gate-3',k:'gate',n:'Gate 3 · Tower 20',s:'G3',p:[34,-84],via:'AB2',note:'Pedestrian entry'},
+ {id:'gate-4',k:'gate',n:'Gate 4 · East Service',s:'G4',p:[112,0],via:'BC',note:'Cabs & deliveries'},
+ {id:'gate-5',k:'gate',n:'Gate 5 · North East',s:'G5',p:[34,82],via:'CD1',note:'Tower 30 side'},
+ {id:'gate-6',k:'gate',n:'Gate 6 · The Loft',s:'G6',p:[-34,82],via:'CD2',note:'Loft members'},
+ {id:'gate-7',k:'gate',n:'Gate 7 · West Parking',s:'G7',p:[-112,0],via:'DA',note:'Basement parking ramp'},
+ {id:'market-1',k:'market',n:'Loft Marketplace',s:'M1',p:[-50,16],via:'W1',note:'Food kiosks · alfresco seating'},
+ {id:'market-2',k:'market',n:'Central Marketplace',s:'M2',p:[24,20],via:'E1',note:'Retail · cafés · wellness'},
+ {id:'tower-10',k:'tower',n:'Tower 10',s:'10',p:[-56,-30],via:'W1',note:'Social lobby'},
+ {id:'tower-20',k:'tower',n:'Tower 20',s:'20',p:[56,-30],via:'E1',note:'Social lobby'},
+ {id:'tower-30',k:'tower',n:'Tower 30',s:'30',p:[60,34],via:'E1',note:'Social lobby'},
+ {id:'loft',k:'tower',n:'The Loft',s:'LF',p:[-50,40],via:'W1',note:'Clubhouse · rooftop pool'},
+ {id:'kiosk',k:'kiosk',n:'Central Plaza kiosk',s:'K',p:[0,0],via:'C',note:'Panel location'}
+];
+const NODES={A:[-92,-62],AB1:[-34,-62],S:[0,-62],AB2:[34,-62],B:[92,-62],BC:[92,0],C:[92,62],CD1:[34,62],N:[0,62],CD2:[-34,62],D:[-92,62],DA:[-92,0],W1:[-34,0],C:[0,0],E1:[34,0]};
+const EDGES=[['A','AB1'],['AB1','S'],['S','AB2'],['AB2','B'],['B','BC'],['BC','C'],['C','CD1'],['CD1','N'],['N','CD2'],['CD2','D'],['D','DA'],['DA','A'],['DA','W1'],['W1','C'],['C','E1'],['E1','BC'],['C','S'],['C','N']];
+const byId=Object.fromEntries(PLACES.map(p=>[p.id,p]));
+PLACES.forEach(p=>{NODES[p.id]=p.p;EDGES.push([p.id,p.via])});
+const adj={};const d2=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+EDGES.forEach(([a,b])=>{const w=d2(NODES[a],NODES[b]);(adj[a]??=[]).push([b,w]);(adj[b]??=[]).push([a,w])});
+function route(a,b){const dist={},prev={},Q=new Set(Object.keys(NODES));for(const k of Q)dist[k]=1e9;dist[a]=0;
+ while(Q.size){let u=null;for(const k of Q)if(u===null||dist[k]<dist[u])u=k;Q.delete(u);if(u===b)break;for(const[v,w]of adj[u]||[])if(dist[u]+w<dist[v]){dist[v]=dist[u]+w;prev[v]=u}}
+ const path=[];let u=b;while(u){path.unshift(u);u=prev[u]}return{path,len:dist[b]}}
+
+/* ---------- state ---------- */
+const st={from:'kiosk',to:null,mode:'to',filter:''};
+try{const s=JSON.parse(localStorage.getItem('nx-wf')||'{}');if(s.base)baseIn().value=s.base}catch(e){}
+function baseIn(){return document.getElementById('base')}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if(!baseIn().value)baseIn().value=location.href.split('#')[0];
+baseIn().addEventListener('change',()=>{try{localStorage.setItem('nx-wf',JSON.stringify({base:baseIn().value}))}catch(e){};drawQR()});
+
+/* ---------- list ---------- */
+const GROUPS=[['gate','7 Gates'],['market','2 Marketplaces'],['tower','Towers & Loft']];
+function renderList(){const f=st.filter.toLowerCase();
+ $('list').innerHTML=GROUPS.map(([k,t])=>{const items=PLACES.filter(p=>p.k===k&&(p.n+' '+p.note).toLowerCase().includes(f));
+  return items.length?`<div class="lbl">${t}</div><div class="grid">${items.map(p=>`<button class="d${st.to===p.id?' on':''}${st.from===p.id?' start':''}" data-k="${p.k}" data-id="${p.id}"><i>${esc(p.s)}</i><span>${esc(p.n)}</span></button>`).join('')}</div>`:''}).join('')||'<p class="empty">No match.</p>'}
+$('list').addEventListener('click',e=>{const b=e.target.closest('.d');if(b)pick(b.dataset.id)});
+$('q').addEventListener('input',e=>{st.filter=e.target.value;renderList()});
+$('mTo').onclick=()=>setMode('to');$('mFrom').onclick=()=>setMode('from');
+function setMode(m){st.mode=m;$('mTo').classList.toggle('on',m==='to');$('mFrom').classList.toggle('on',m==='from')}
+function pick(id){if(st.mode==='from'){st.from=id;setMode('to')}else st.to=id;if(st.to===st.from)st.to=null;update(true)}
+
+/* ---------- directions ---------- */
+const turn=(a,b,c)=>{const x1=b[0]-a[0],y1=b[1]-a[1],x2=c[0]-b[0],y2=c[1]-b[1];const cr=x1*y2-y1*x2,dt=x1*x2+y1*y2;const ang=Math.atan2(cr,dt)*180/Math.PI;if(Math.abs(ang)<25)return'Continue straight';return ang>0?'Turn left':'Turn right'};
+const NNAME={S:'south ring road',AB1:'south ring road',AB2:'south ring road',N:'north ring road',CD1:'north ring road',CD2:'north ring road',BC:'east ring road',DA:'west ring road',A:'west ring road',B:'east ring road',C:'central avenue',D:'west ring road',W1:'Central Landscape Avenue (west)',E1:'Central Landscape Avenue (east)'};
+let cur=null;
+function update(fly){renderList();const f=byId[st.from];$('hudFrom').textContent='You are here: '+f.n;
+ if(!st.to){$('dTitle').textContent='Choose a destination';$('stats').hidden=true;$('steps').innerHTML='';$('empty').hidden=false;$('hudTo').hidden=true;cur=null;show3D(null,fly);drawQR();setHash();return}
+ const t=byId[st.to];const r=route(st.from,st.to);cur=r;
+ $('dTitle').textContent=t.n;$('hudTo').hidden=false;$('hudTo').textContent='→ '+t.n;
+ const m=Math.round(r.len*M_PER_U);$('dist').textContent=m;$('mins').textContent=Math.max(1,Math.round(m/1.3/60));$('stats').hidden=false;$('empty').hidden=true;
+ const pts=r.path.map(k=>NODES[k]);const steps=[];
+ steps.push([`Start at ${f.n}`,'']);
+ let acc=d2(pts[0],pts[1]);
+ for(let i=1;i<pts.length-1;i++){const nm=NNAME[r.path[i]];const tn=turn(pts[i-1],pts[i],pts[i+1]);
+  if(tn!=='Continue straight'||i===1){steps.push([`${tn}${nm?' onto '+nm:''}`,Math.round(acc*M_PER_U)+' m']);acc=0}acc+=d2(pts[i],pts[i+1])}
+ steps.push([`Arrive at ${t.n} — ${t.note}`,Math.round(acc*M_PER_U)+' m']);
+ $('steps').innerHTML=steps.map(([a,b])=>`<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('');
+ show3D(r,fly);drawQR();setHash()}
+function setHash(){const h=st.to?'to-'+st.to:(st.from!=='kiosk'?'at-'+st.from:'');if(('#'+h)!==location.hash&&(h||location.hash))history.replaceState(null,'',h?'#'+h:location.pathname+location.search)}
+
+/* ---------- QR ---------- */
+const linkFor=()=>baseIn().value.split('#')[0]+(st.to?'#to-'+st.to:'#at-'+st.from);
+function qrInto(el,text){el.innerHTML='';if(window.QRCode)new QRCode(el,{text,width:240,height:240,correctLevel:QRCode.CorrectLevel.M});else el.textContent='QR library unavailable'}
+function drawQR(){qrInto($('qrbox'),linkFor());$('qrName').textContent=st.to?'Route to '+byId[st.to].n:byId[st.from].n;$('qrHint').textContent=st.to?'Scan to carry this route on your phone.':'Scan to open the panel starting here.'}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(linkFor());say('Link copied.')}catch(e){say('Copy blocked — link: '+linkFor())}};
+$('sheet').onclick=()=>{const P=$('posters');P.innerHTML='';PLACES.filter(p=>p.k!=='tower'&&p.k!=='kiosk').forEach(p=>{const d=document.createElement('div');d.className='poster';const q=document.createElement('div');d.append(q);const c=document.createElement('div');c.textContent=(p.k==='gate'?'You are at ':'Take me to ')+p.n;d.append(c);P.append(d);qrInto(q,baseIn().value.split('#')[0]+(p.k==='gate'?'#at-':'#to-')+p.id)})};
+function say(t){$('msg').textContent=t}
+function applyCode(text){const m=String(text).match(/(to|at)-([a-z0-9-]+)/i)||String(text).match(/()((?:gate|market|tower)-\d+|loft|kiosk)/i);
+ if(!m||!byId[m[2].toLowerCase()]){say('QR not recognised as a Nexity place.');return false}
+ const id=m[2].toLowerCase();if(m[1]==='at')st.from=id;else{st.to=id}if(st.to===st.from)st.to=null;update(true);say('Scanned: '+byId[id].n);return true}
+function decodeImg(src){const c=document.createElement('canvas');const s=Math.min(1,1200/Math.max(src.width||src.videoWidth,src.height||src.videoHeight));c.width=(src.width||src.videoWidth)*s;c.height=(src.height||src.videoHeight)*s;const x=c.getContext('2d');x.drawImage(src,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height);return window.jsQR?jsQR(d.data,c.width,c.height):null}
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image();img.onload=()=>{const r=decodeImg(img);r?applyCode(r.data):say('No QR found — try a closer, sharper photo.');URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(f);e.target.value=''};
+let stream=null;
+$('cam').onclick=async()=>{const v=$('vid');if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;v.hidden=true;$('cam').textContent='Live camera';return}
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});v.srcObject=stream;v.hidden=false;await v.play();$('cam').textContent='Stop camera';say('Point the camera at a Nexity QR.');
+  const loop=()=>{if(!stream)return;if(v.readyState>=2){const r=decodeImg(v);if(r&&applyCode(r.data)){$('cam').click();return}}requestAnimationFrame(loop)};loop()}
+ catch(e){say('Camera not available here — use "Scan QR photo" instead.')}};
+addEventListener('hashchange',()=>{if(location.hash.length>1)applyCode(location.hash)});
+
+/* ---------- 3D ---------- */
+let R,S,CAM,routeGrp,pin,runner,runT=0,curve=null,autoRot=false;
+const view={th:-0.55,ph:0.95,r:250,tx:0,tz:0,goal:null};
+const tagEls=[];
+function init3D(){if(!window.THREE){$('load').textContent='3D engine could not load — directions still work.';return}
+ const cv=$('c');R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(2,devicePixelRatio));R.shadowMap.enabled=true;
+ S=new THREE.Scene();CAM=new THREE.PerspectiveCamera(42,1,1,2000);
+ S.add(new THREE.HemisphereLight(0xffffff,0x445566,.75));const sun=new THREE.DirectionalLight(0xffffff,.8);sun.position.set(-120,200,-80);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-160,right:160,top:160,bottom:-160});S.add(sun);
+ const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.85});
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(320,240),mat(0x8fb08a));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;S.add(ground);
+ const out=new THREE.Mesh(new THREE.PlaneGeometry(320,22),mat(0x4a4f55));out.rotation.x=-Math.PI/2;out.position.set(0,.05,-100);S.add(out);
+ const t=new THREE.Mesh(new THREE.PlaneGeometry(22,240),mat(0x4a4f55));t.rotation.x=-Math.PI/2;t.position.set(-128,.05,0);S.add(t);
+ // roads
+ const road=mat(0xd9d4c7);EDGES.forEach(([a,b])=>{const A=NODES[a],B=NODES[b];const L=d2(A,B);const w=(a in byId||b in byId)?4:7;const m=new THREE.Mesh(new THREE.BoxGeometry(w,.3,L+w),road);m.position.set((A[0]+B[0])/2,.15,(A[1]+B[1])/2);m.rotation.y=Math.atan2(B[0]-A[0],B[1]-A[1]);m.receiveShadow=true;S.add(m)});
+ // pond + plaza
+ const pond=new THREE.Mesh(new THREE.CylinderGeometry(12,12,.4,40),new THREE.MeshStandardMaterial({color:0x3f8fb5,roughness:.2}));pond.position.set(-17,.2,22);S.add(pond);
+ const plaza=new THREE.Mesh(new THREE.CylinderGeometry(10,10,.5,40),mat(0xeeeae0));plaza.position.set(0,.25,0);S.add(plaza);
+ // towers
+ const glass=new THREE.MeshStandardMaterial({color:0x9fb6c8,roughness:.25,metalness:.35});
+ const bld=(x,z,w,d,h,m)=>{const g=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);g.position.set(x,h/2,z);g.castShadow=g.receiveShadow=true;S.add(g);for(let y=4;y<h;y+=4){const band=new THREE.Mesh(new THREE.BoxGeometry(w+.3,.35,d+.3),mat(0xe9edf0));band.position.set(x,y,z);S.add(band)}};
+ bld(-56,-30,26,20,66,glass);bld(56,-30,26,20,66,glass);bld(60,34,24,20,66,glass);bld(-50,40,30,16,22,new THREE.MeshStandardMaterial({color:0xc58c5a,roughness:.6}));
+ // markets: canopy stalls
+ [['market-1',0x0b7a55],['market-2',0x0b7a55]].forEach(([id,c])=>{const[x,z]=byId[id].p;for(let i=0;i<6;i++){const a=i/6*Math.PI*2;const k=new THREE.Mesh(new THREE.ConeGeometry(3,2.6,4),mat(i%2?0xf2efe6:c));k.position.set(x+Math.cos(a)*7,3.2,z+Math.sin(a)*7);k.rotation.y=Math.PI/4;k.castShadow=true;S.add(k);const p=new THREE.Mesh(new THREE.BoxGeometry(3.4,2,3.4),mat(0xf7f5ef));p.position.set(x+Math.cos(a)*7,1,z+Math.sin(a)*7);S.add(p)}});
+ // gates
+ PLACES.filter(p=>p.k==='gate').forEach(p=>{const[x,z]=p.p;const ang=Math.atan2(NODES[p.via][0]-x,NODES[p.via][1]-z);const g=new THREE.Group();[-5,5].forEach(o=>{const c=new THREE.Mesh(new THREE.BoxGeometry(1.6,9,1.6),mat(0x2a2e33));c.position.set(o,4.5,0);c.castShadow=true;g.add(c)});const top=new THREE.Mesh(new THREE.BoxGeometry(12,1.6,1.8),mat(0xe8251a));top.position.y=9;g.add(top);g.position.set(x,0,z);g.rotation.y=ang;S.add(g)});
+ // trees
+ const tr=mat(0x3c7a3e);for(let i=0;i<90;i++){const x=(Math.random()-.5)*190,z=(Math.random()-.5)*130;if(PLACES.some(p=>d2(p.p,[x,z])<20)||Math.abs(z)<6||Math.abs(x)<5||Math.abs(Math.abs(z)-62)<6||Math.abs(Math.abs(x)-92)<6||Math.abs(Math.abs(x)-34)<5&&Math.abs(z)>55)continue;const s=new THREE.Mesh(new THREE.SphereGeometry(2.4+Math.random()*1.5,8,6),tr);s.position.set(x,3.4,z);s.castShadow=true;S.add(s)}
+ // kiosk + pin + runner
+ const k=new THREE.Mesh(new THREE.BoxGeometry(2,6,.8),mat(0x111111));k.position.set(0,3,-4);S.add(k);
+ routeGrp=new THREE.Group();S.add(routeGrp);
+ pin=new THREE.Mesh(new THREE.ConeGeometry(3,8,20),new THREE.MeshStandardMaterial({color:0xe8251a,emissive:0x550000}));pin.rotation.x=Math.PI;pin.visible=false;S.add(pin);
+ runner=new THREE.Mesh(new THREE.SphereGeometry(2,16,12),new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xe8251a,emissiveIntensity:.6}));runner.visible=false;S.add(runner);
+ // tags
+ PLACES.forEach(p=>{const e=document.createElement('div');e.className='tag'+(p.k==='market'?' mk':p.k==='tower'?' tw':'');e.textContent=p.k==='gate'?p.s:p.n;e.onclick=()=>pick(p.id);$('tags').append(e);tagEls.push([p,e])});
+ bindOrbit(cv);const ro=new ResizeObserver(size);ro.observe(cv.parentElement);size();$('load').remove();requestAnimationFrame(tick)}
+function size(){if(!R)return;const el=$('c').parentElement;R.setSize(el.clientWidth,el.clientHeight,false);CAM.aspect=el.clientWidth/el.clientHeight;CAM.updateProjectionMatrix()}
+function show3D(r,fly){if(!R)return;while(routeGrp.children.length)routeGrp.remove(routeGrp.children[0]);
+ const from=byId[st.from].p;
+ if(!r){pin.visible=runner.visible=false;curve=null;if(fly)view.goal={tx:from[0],tz:from[1],r:250};return}
+ const pts=r.path.map(k=>new THREE.Vector3(NODES[k][0],1.6,NODES[k][1]));curve=new THREE.CurvePath();for(let i=0;i<pts.length-1;i++)curve.add(new THREE.LineCurve3(pts[i],pts[i+1]));
+ const tube=new THREE.Mesh(new THREE.TubeGeometry(curve,Math.max(40,pts.length*20),1.1,8,false),new THREE.MeshStandardMaterial({color:0xe8251a,emissive:0x8a0f08,emissiveIntensity:.5}));routeGrp.add(tube);
+ const end=pts[pts.length-1];pin.position.set(end.x,14,end.z);pin.visible=true;runner.visible=true;runT=0;
+ const bx=pts.map(p=>p.x),bz=pts.map(p=>p.z);const span=Math.max(Math.max(...bx)-Math.min(...bx),Math.max(...bz)-Math.min(...bz));
+ if(fly)view.goal={tx:(Math.max(...bx)+Math.min(...bx))/2,tz:(Math.max(...bz)+Math.min(...bz))/2,r:Math.min(300,Math.max(120,span*1.6))}}
+function bindOrbit(cv){let drag=null;const pts=new Map();
+ cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);drag={x:e.clientX,y:e.clientY,b:e.button};view.goal=null;cv.style.cursor='grabbing'});
+ cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;if(pts.size===2){const[a,b]=[...pts.values()];const d0=Math.hypot(a[0]-b[0],a[1]-b[1]);pts.set(e.pointerId,[e.clientX,e.clientY]);const[c,d]=[...pts.values()];const d1=Math.hypot(c[0]-d[0],c[1]-d[1]);view.r=Math.min(420,Math.max(60,view.r*d0/d1));return}
+  pts.set(e.pointerId,[e.clientX,e.clientY]);const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
+  if(drag.b===2||e.shiftKey){const s=view.r/600;view.tx-=(Math.cos(view.th)*dx+Math.sin(view.th)*dy)*s;view.tz-=(-Math.sin(view.th)*dx+Math.cos(view.th)*dy)*s}else{view.th-=dx*.006;view.ph=Math.min(1.45,Math.max(.25,view.ph-dy*.005))}});
+ const up=e=>{pts.delete(e.pointerId);cv.style.cursor='grab'};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('contextmenu',e=>e.preventDefault());
+ cv.addEventListener('wheel',e=>{e.preventDefault();view.r=Math.min(420,Math.max(60,view.r*(1+Math.sign(e.deltaY)*.1)))},{passive:false});
+ $('zIn').onclick=()=>view.r=Math.max(60,view.r*.8);$('zOut').onclick=()=>view.r=Math.min(420,view.r*1.25);
+ $('rot').onclick=()=>{autoRot=!autoRot;$('rot').style.background=autoRot?'var(--acc)':''};$('home').onclick=()=>{view.goal={tx:0,tz:0,r:250};view.th=-.55;view.ph=.95}}
+const v3=()=>new THREE.Vector3();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tick(t){requestAnimationFrame(tick);
+ if(view.goal){const g=view.goal,k=reduce?1:.08;view.tx+=(g.tx-view.tx)*k;view.tz+=(g.tz-view.tz)*k;view.r+=(g.r-view.r)*k;if(Math.abs(g.r-view.r)<.5&&Math.abs(g.tx-view.tx)<.5)view.goal=null}
+ if(autoRot&&!reduce)view.th+=.002;
+ CAM.position.set(view.tx+view.r*Math.sin(view.ph)*Math.sin(view.th),view.r*Math.cos(view.ph),view.tz+view.r*Math.sin(view.ph)*Math.cos(view.th));CAM.lookAt(view.tx,0,view.tz);
+ if(curve){runT=(runT+(reduce?0:.004))%1;runner.position.copy(curve.getPointAt(reduce?1:runT));runner.position.y=2.6;pin.position.y=14+(reduce?0:Math.sin(t/300)*1.5)}
+ R.render(S,CAM);
+ const W=R.domElement.clientWidth,H=R.domElement.clientHeight;
+ tagEls.forEach(([p,e])=>{const h=p.k==='tower'?(p.id==='loft'?24:68):p.k==='gate'?11:p.k==='kiosk'?7:6;const v=v3().set(p.p[0],h,p.p[1]).project(CAM);const vis=v.z<1&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.1;e.style.display=vis?'':'none';
+  if(vis){e.style.left=((v.x+1)/2*W)+'px';e.style.top=((1-v.y)/2*H)+'px'}
+  const isFrom=p.id===st.from,isTo=p.id===st.to;e.classList.toggle('dst',isTo);e.classList.toggle('you',isFrom);if(p.k==='kiosk')e.textContent=isFrom?'You are here':p.n;else if(isFrom&&p.k==='gate')e.textContent='You · '+p.s;else e.textContent=p.k==='gate'?(isTo?p.n:p.s):p.n})}
+
+/* ---------- boot ---------- */
+const tickClock=()=>{const d=new Date();$('clock').textContent=d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})};tickClock();setInterval(tickClock,15000);
+renderList();init3D();
+if(!(location.hash&&applyCode(location.hash)))update(false);
+}
+</script>
+</body>
+</html>
